@@ -1,7 +1,9 @@
 """Bounded PDF, image, font and archive operations. Receives only server-created paths."""
 import io
 import json
+import math
 import os
+import shutil
 from pathlib import Path, PurePosixPath
 import sys
 import tarfile
@@ -70,6 +72,118 @@ def page_indices(value, count):
         if len(result) > 500: raise ValueError('PDF selection exceeds 500 pages.')
     return list(dict.fromkeys(result))
 
+def compress_pdf(document, source, settings, output):
+    mode = settings.get('compressionMode', 'Lossless')
+    if mode not in ('Lossless', 'Lossy (balanced)', 'Lossy (text scans, black & white)'):
+        raise ValueError('Choose a valid PDF compression mode.')
+    target = settings.get('targetKB', 500)
+    if type(target) not in (int, float) or target not in (0, 500):
+        raise ValueError('Choose a PDF size limit of 500 KB or 0 for no limit.')
+    protected = settings.get('losslessPages', '')
+    if not isinstance(protected, str):
+        raise ValueError('Choose pages such as 1,3 to keep lossless.')
+    protected_pages = set(page_indices(protected, len(document))) if protected.strip() else set()
+    protected_quality = settings.get('protectedPageQuality', 'Lossless')
+    if protected_quality not in ('Lossless', 'Best quality', 'Size priority (keep color)'):
+        raise ValueError('Choose a valid quality for selected pages.')
+    limit = target * 1000
+    if limit and Path(source).stat().st_size < limit:
+        shutil.copyfile(source, output)
+        return
+    document.save(output, garbage=4, deflate=True, deflate_images=True, deflate_fonts=True)
+    if (limit and Path(output).stat().st_size < limit) or (not limit and mode == 'Lossless'):
+        return
+    if mode != 'Lossless':
+        import fitz
+        from PIL import Image
+        best_size = Path(output).stat().st_size
+        # Use the largest placement of shared images, including rotated placements.
+        display_sizes = {}
+        for page in document:
+            for xref in {image[0] for image in page.get_images(full=True)}:
+                for _, transform in page.get_image_rects(xref, transform=True):
+                    width, height = math.hypot(transform.a, transform.b), math.hypot(transform.c, transform.d)
+                    if width > 0 and height > 0 and math.isfinite(width + height):
+                        previous = display_sizes.get(xref, (0, 0))
+                        display_sizes[xref] = (max(width, previous[0]), max(height, previous[1]))
+        # Retry from the source; keep JPEG quality >=65 and never go below 150 DPI.
+        passes = [(None, 90), (None, 85), (None, 80), (200, 85), (170, 85), (150, 85), (150, 80), (150, 75), (150, 70), (150, 65)] if limit else [(None, 90)]
+        passes = [(dpi, quality, False, False) for dpi, quality in passes]
+        if mode == 'Lossy (text scans, black & white)':
+            passes += [(150, 65, True, False), (120, 70, True, False), (120, 60, True, False), (100, 65, True, False), (100, 60, True, False), (150, 65, True, True), (120, 65, True, True), (100, 65, True, True)] if limit else [(150, 70, True, True)]
+        if limit and protected_pages and protected_quality == 'Size priority (keep color)':
+            text_scan = mode == 'Lossy (text scans, black & white)'
+            passes += [(dpi, quality, text_scan, text_scan) for dpi, quality in [(120, 75), (120, 65), (100, 65), (100, 55), (100, 50)]]
+        for dpi, quality, grayscale, monochrome in passes:
+            with fitz.open(source) as candidate:
+                if candidate.needs_pass:
+                    candidate.authenticate(settings.get('password', ''))
+                images = [(page.number, image) for page in candidate for image in page.get_images(full=True)]
+                masks = {image[1] for _, image in images if image[1]}
+                protected_images = {image[0] for page_number, image in images if page_number in protected_pages}
+                seen = set()
+                for page_number, image in images:
+                    xref, mask, width, height = image[:4]
+                    is_protected = xref in protected_images
+                    if xref in seen or (is_protected and protected_quality == 'Lossless') or xref in masks or mask or width * height > 40_000_000:
+                        continue
+                    seen.add(xref)
+                    minimum_dpi = 150 if protected_quality == 'Best quality' else 100
+                    image_dpi = max(minimum_dpi, dpi) if is_protected and dpi else dpi
+                    image_quality = max(85, quality) if is_protected and protected_quality == 'Best quality' else quality
+                    if not is_protected and mode == 'Lossy (balanced)':
+                        image_dpi = max(150, dpi) if dpi else dpi
+                        image_quality = max(65, quality)
+                    image_grayscale = grayscale and not is_protected
+                    image_monochrome = monochrome and not is_protected
+                    # Preserve stencil masks and color-key transparency too.
+                    if candidate.xref_get_key(xref, 'ImageMask')[1] == 'true' or candidate.xref_get_key(xref, 'Mask')[0] != 'null':
+                        continue
+                    extracted = candidate.extract_image(xref)
+                    if not extracted:
+                        continue
+                    try:
+                        with Image.open(io.BytesIO(extracted['image'])) as original:
+                            if 'A' in original.getbands() or 'transparency' in original.info:
+                                continue
+                            with original.convert('L' if image_grayscale or original.mode == 'L' else 'RGB') as reduced:
+                                if image_dpi and xref in display_sizes:
+                                    displayed_width, displayed_height = display_sizes[xref]
+                                    scale = min(1, max(displayed_width * image_dpi / 72 / width, displayed_height * image_dpi / 72 / height))
+                                    reduced.thumbnail((math.ceil(width * scale), math.ceil(height * scale)), Image.Resampling.LANCZOS)
+                                encoded = io.BytesIO()
+                                if image_monochrome:
+                                    # Explicit text-scan mode: remove paper shading without dithering.
+                                    with reduced.point(lambda value: 255 if value > 180 else 0, mode='1') as binary:
+                                        binary.save(encoded, 'PNG', optimize=True)
+                                else:
+                                    reduced.save(encoded, 'JPEG', quality=image_quality, optimize=True)
+                    except OSError:
+                        continue
+                    if len(encoded.getvalue()) < len(candidate.xref_stream_raw(xref)):
+                        candidate[page_number].replace_image(xref, stream=encoded.getvalue())
+                trial = str(output) + '.trial.pdf'
+                try:
+                    candidate.save(trial, garbage=4, deflate=True, deflate_images=True, deflate_fonts=True)
+                    if Path(trial).stat().st_size < best_size:
+                        best_size = Path(trial).stat().st_size
+                        os.replace(trial, output)
+                finally:
+                    Path(trial).unlink(missing_ok=True)
+            if limit and best_size < limit:
+                return
+        if not limit:
+            return
+    Path(output).unlink(missing_ok=True)
+    if mode != 'Lossless':
+        suggestion = 'Choose Lossy (text scans, black & white), split the PDF, or choose no size limit.' if mode == 'Lossy (balanced)' else 'Try splitting it into fewer pages or choose no size limit.'
+        if protected_pages and protected_quality == 'Lossless':
+            suggestion = 'Selected pages remain lossless. Try Best quality for selected pages, split the PDF, or choose no size limit.'
+        elif protected_pages and protected_quality == 'Best quality':
+            suggestion = 'Try Size priority (keep color) for selected pages, split the PDF, or choose no size limit.'
+        raise ValueError(f'PDF could not be reduced to under 500 KB with these quality settings. Smallest result: {math.ceil(best_size / 1000)} KB. {suggestion}')
+    raise ValueError('PDF could not be reduced to under 500 KB with lossless compression. Original quality is preserved. Try splitting it into fewer pages or choose no size limit.')
+
 def pdf_tool(id, files, settings, output):
     import fitz
     from pypdf import PdfReader, PdfWriter
@@ -109,7 +223,7 @@ def pdf_tool(id, files, settings, output):
         if document.needs_pass and not document.authenticate(password): raise ValueError('PDF is encrypted. Unlock it first.')
         if len(document) > 500: raise ValueError('PDF operations support up to 500 pages.')
         if id == 'compress':
-            document.save(output, garbage=4, deflate=True, deflate_images=True, deflate_fonts=True)
+            compress_pdf(document, files[0], settings, output)
         elif id == 'page-numbers':
             for i,page in enumerate(document):
                 box=page.rect

@@ -1,1 +1,67 @@
+<header
+  class="site-header"
+  (mouseleave)="openCategory.set(null)"
+  (keydown.escape)="openCategory.set(null)"
+>
+  <div class="header-content">
+    <a class="brand" routerLink="/" aria-label="Edit Made Easy home">
+      <span class="brand-mark" aria-hidden="true">e.</span> Edit Made Easy
+    </a>
+    <nav aria-label="Main navigation">
+      <a
+        routerLink="/"
+        routerLinkActive="active"
+        [routerLinkActiveOptions]="{ exact: true }"
+        ariaCurrentWhenActive="page"
+        >Home</a
+      >
+      @for (group of groups; track group.id) {
+        <div
+          class="category-nav"
+          (mouseenter)="openCategory.set(group.id)"
+          (focusout)="closeOnFocusLeave($event)"
+        >
+          <a
+            routerLink="/"
+            [queryParams]="{ category: group.id }"
+            routerLinkActive="active"
+            [routerLinkActiveOptions]="{ exact: true }"
+            ariaCurrentWhenActive="page"
+            (focus)="openCategory.set(group.id)"
+            (click)="openCategory.set(null)"
+            >{{ group.title }}</a
+          >
+          <button
+            type="button"
+            class="dropdown-toggle"
+            [attr.aria-label]="'Show ' + group.title.toLowerCase()"
+            [attr.aria-expanded]="openCategory() === group.id"
+            [attr.aria-controls]="'tools-' + group.id"
+            (click)="openCategory.set(openCategory() === group.id ? null : group.id)"
+          >
+            <span aria-hidden="true">⌄</span>
+          </button>
+          <div
+            class="tool-dropdown"
+            [id]="'tools-' + group.id"
+            [hidden]="openCategory() !== group.id"
+          >
+            <p>
+              {{ group.title }} <span>{{ group.tools.length }} tools</span>
+            </p>
+            <ul>
+              @for (tool of group.tools; track tool.id) {
+                <li>
+                  <a [routerLink]="['/', tool.group, tool.id]" (click)="openCategory.set(null)">{{
+                    tool.title
+                  }}</a>
+                </li>
+              }
+            </ul>
+          </div>
+        </div>
+      }
+    </nav>
+  </div>
+</header>
 <router-outlet />

@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 
 const children = [
-  spawn(process.execPath, ['server/youtube.mjs'], { stdio: 'inherit' }),
+  spawn('.venv/bin/python', ['-m', 'server.api'], { stdio: 'inherit' }),
   spawn(
     process.execPath,
     ['node_modules/@angular/cli/bin/ng.js', 'serve', ...process.argv.slice(2)],

@@ -4,8 +4,8 @@
   "scripts": {
     "ng": "ng",
     "start": "node scripts/dev.mjs",
-    "start:api": "node server/youtube.mjs",
-    "test:api": "node --test server/*.test.mjs",
+    "start:api": ".venv/bin/python -m server.api",
+    "test:api": "node --test server/*.test.mjs && .venv/bin/python -m unittest server.test_api",
     "setup:tools": "node scripts/setup-tools.mjs",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",

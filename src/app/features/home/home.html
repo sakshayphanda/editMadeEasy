@@ -1,37 +1,103 @@
 <main>
   <header>
-    <p class="eyebrow">YOUR EVERYDAY TOOLBOX</p>
-    <h1>Edit Made Easy</h1>
-    <p>Edit, convert, record, and create. All your file tools in one place.</p>
-    <nav aria-label="Tool categories">
-      @for (group of groups(); track group.id) {
-        <a [href]="'#' + group.id">{{ group.title }}</a>
-      }
-    </nav>
+    <p class="eyebrow"><span aria-hidden="true"></span> YOUR EVERYDAY TOOLBOX</p>
+    <h1>{{ category()?.title ?? 'Edit Made Easy' }}</h1>
+    <p>
+      {{
+        category()
+          ? 'Choose a tool to get started.'
+          : 'What would you like to work on? Choose a category or find a tool.'
+      }}
+    </p>
     <label class="search" for="tool-search"
       >Find a tool
-      <input
-        id="tool-search"
-        type="search"
-        placeholder="Try trim, merge, PDF, record…"
-        [ngModel]="query()"
-        (ngModelChange)="query.set($event)"
-      />
+      <span class="search-field">
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+        >
+          <circle cx="10.5" cy="10.5" r="6.5" />
+          <path d="m16 16 4.5 4.5" />
+        </svg>
+        <input
+          id="tool-search"
+          type="search"
+          [placeholder]="
+            category()
+              ? 'Search ' + category()!.title.toLowerCase() + '…'
+              : 'Search all tools: trim, merge, PDF, record…'
+          "
+          [ngModel]="query()"
+          (ngModelChange)="query.set($event)"
+        />
+      </span>
     </label>
-    <p class="muted">
-      {{ count }} tools · Existing audio editors and recordings stay on your device. Other tools use
-      the processing server.
-    </p>
+    <p class="muted">{{ count }} tools for your everyday files.</p>
   </header>
+  @if (!category() && !query().trim()) {
+    <section aria-labelledby="categories-heading">
+      <div class="section-heading">
+        <h2 id="categories-heading">Browse by category</h2>
+        <span class="tool-count">4 categories</span>
+      </div>
+      <div class="tools">
+        @for (group of categories; track group.id) {
+          <a
+            routerLink="/"
+            [queryParams]="{ category: group.id }"
+            class="tool category-card"
+            [attr.data-category]="group.id"
+          >
+            <div class="card-heading">
+              <span class="tool-symbol" aria-hidden="true">{{ group.icon }}</span>
+              <span class="card-arrow" aria-hidden="true">↗</span>
+            </div>
+            <h3>{{ group.title }}</h3>
+            <p>
+              @switch (group.id) {
+                @case ('video') {
+                  Trim, merge, resize, and edit your videos.
+                }
+                @case ('audio') {
+                  Edit sound, boost volume, and record audio.
+                }
+                @case ('pdf') {
+                  Organize pages and work with PDF documents.
+                }
+                @case ('convert') {
+                  Change formats for images, documents, and more.
+                }
+              }
+            </p>
+            <span>Browse tools →</span>
+          </a>
+        }
+      </div>
+    </section>
+  }
   @for (group of groups(); track group.id) {
     @if (group.tools.length) {
-      <section [id]="group.id" [attr.aria-labelledby]="group.id + '-heading'">
-        <h2 [id]="group.id + '-heading'">
-          <span class="icon" aria-hidden="true">{{ group.icon }}</span> {{ group.title }}
-        </h2>
+      <section
+        [id]="group.id"
+        [attr.aria-labelledby]="group.id + '-heading'"
+        [attr.data-category]="group.id"
+      >
+        <div class="section-heading">
+          <h2 [id]="group.id + '-heading'">
+            <span class="icon" aria-hidden="true">{{ group.icon }}</span> {{ group.title }}
+          </h2>
+          <span class="tool-count">{{ group.tools.length }} tools</span>
+        </div>
         <div class="tools">
           @for (tool of group.tools; track tool.id) {
             <a [routerLink]="['/', tool.group, tool.id]" class="tool">
+              <div class="card-heading">
+                <span class="tool-symbol" aria-hidden="true">{{ group.icon }}</span>
+                <span class="card-arrow" aria-hidden="true">↗</span>
+              </div>
               <h3>{{ tool.title }}</h3>
               <p>{{ tool.description }}</p>
               <span>Open tool →</span>
@@ -41,12 +107,8 @@
       </section>
     }
   }
-  @if (
-    !groups()[0].tools.length &&
-    !groups()[1].tools.length &&
-    !groups()[2].tools.length &&
-    !groups()[3].tools.length
-  ) {
-    <p role="status">No tools match “{{ query() }}”. Try another search.</p>
+  @if ((category() || query().trim()) && !hasResults()) {
+    <p class="empty-state" role="status">No tools match “{{ query() }}”. Try another search.</p>
   }
+  <footer>Edit Made Easy <span>Small edits. More possibilities.</span></footer>
 </main>

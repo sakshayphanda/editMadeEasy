@@ -6,16 +6,17 @@ Audio is processed on-device and exported as MP3. Input support depends on the b
 
 ## Development
 
-Use Node.js 24.15.0 or newer in the Node.js 24 release line and npm.
+Use Node.js 24.15.0 or newer in the Node.js 24 release line, npm, and Python 3.11 or newer.
 
 ```sh
 npm ci
+npm run setup:tools
 npm start
 ```
 
 Open `http://localhost:4200/`.
 
-`npm start` runs Angular and the YouTube audio API together. The API listens on
+`npm start` runs Angular and the FastAPI backend together. The API listens on
 `127.0.0.1:3001`; Angular proxies `/api` requests to it. FFmpeg is installed by
 `ffmpeg-static` during `npm ci` (requires access to its binary download).
 
@@ -35,8 +36,10 @@ removed after each request.
 
 For hosting, run `npm run start:api` alongside the static Angular build and proxy
 same-origin `/api/` traffic to it with a timeout of at least 300 seconds. The API
-binds to loopback; `PORT` changes its port. It requires a Node server, not static
-hosting alone. Apply your hosting's access controls if publishing for private use.
+binds to loopback and uses one Uvicorn worker. Set `PORT` to change its port.
+Install the Python dependencies and Node.js on the API host. FastAPI invokes a
+Node subprocess for the existing file-processing engines. Apply your hosting's
+access controls if publishing for private use.
 
 ## Checks
 
@@ -74,7 +77,7 @@ and outputs are deleted after completion, cancellation, or failure. Screen,
 camera, and voice recordings use browser permissions and stay on-device;
 they download in the browser's supported WebM or MP4 format.
 
-Install Python 3.10+ and the project-local file libraries:
+The development setup installs the backend and file libraries in `.venv` using:
 
 ```sh
 npm run setup:tools

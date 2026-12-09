@@ -1,0 +1,8 @@
+{
+  "hosting": {
+    "public": "dist/edit-made-easy/browser",
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "predeploy": ["npm run build"],
+    "rewrites": [{ "source": "**", "destination": "/index.html" }]
+  }
+}

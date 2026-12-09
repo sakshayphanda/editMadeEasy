@@ -6,6 +6,24 @@
     </p>
     <h1>{{ tool.title }}</h1>
     <p>{{ tool.description }}</p>
+    @if (tool.group === 'pdf' && tool.id === 'compress') {
+      <p>
+        Lossless preserves original quality. Balanced lossy gradually reduces image resolution,
+        stopping at 150 DPI. Text scan mode can convert images to black and white and reduce them to
+        100 DPI for tighter limits. Use it for dark text on light paper; colors, photos, and faint
+        markings may be lost. PDF text and pages are preserved. Review scanned text before using the
+        result. 500 KB = 500,000 bytes. If the target cannot be reached, split the PDF or choose no
+        size limit.
+      </p>
+      <p>
+        Enter 1,3 in “Pages to preserve quality” for pages 1 and 3. Choose Lossless for original
+        quality, or Best quality to allow gentle image compression while preserving color and at
+        least 150 DPI (existing lower-resolution images keep their resolution). Shared images use
+        the same protection. Size priority (keep color) allows stronger compression down to 100 DPI
+        and lower image quality on selected pages to try to reach the size limit. PDF text remains
+        unchanged, but scanned text may be less clear. These settings may prevent reaching 500 KB.
+      </p>
+    }
   </header>
   @if (tool.mode === 'server') {
     <p class="notice">
